@@ -1,0 +1,43 @@
+name: Enrich BillyWax Proxy & Promote Catalog
+
+on:
+  schedule:
+    - cron: '15 4,16 * * *'
+  workflow_dispatch:
+    inputs:
+      batch_size:
+        description: 'Number of albums to enrich in this run'
+        required: false
+        default: '30'
+
+permissions:
+  contents: read
+
+jobs:
+  enrich-billywax:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run BillyWax Enricher & Promoter
+        env:
+          CATALOG_SUPABASE_URL: ${{ secrets.CATALOG_SUPABASE_URL }}
+          CATALOG_SUPABASE_KEY: ${{ secrets.CATALOG_SUPABASE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          ENRICHER_BATCH_SIZE: ${{ github.event.inputs.batch_size || '30' }}
+        run: python enricher.py
