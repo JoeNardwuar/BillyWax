@@ -585,7 +585,7 @@ def run() -> None:
                         release_date = found_date
 
         has_core_meta = bool(artist and artist.lower() != "unknown artist" and title and label and release_year)
-        has_streaming = len(streaming_links) > 0
+        has_streaming = any(k in REAL_STREAMING_PLATFORMS for k in streaming_links.keys())
         allow_no_streaming = bool(is_curated_historical and has_core_meta)
 
         if has_core_meta and has_streaming:
