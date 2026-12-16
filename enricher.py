@@ -550,7 +550,7 @@ def run() -> None:
             new_status = "enriched"
             stats["enriched"] += 1
             if not ai_notes:
-                ai_notes = ""Curated historical gem without available streaming link (historical exemption).""
+                ai_notes = "Curated historical gem without available streaming link (historical exemption)."
         else:
             missing = []
             if not artist or artist.lower() == "unknown artist":
