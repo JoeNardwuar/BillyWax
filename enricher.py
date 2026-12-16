@@ -143,7 +143,9 @@ def search_bandcamp_direct(artist: str, title: str) -> Optional[str]:
 def search_deezer_album(artist: str, title: str) -> Optional[str]:
     q_artist = clean_search_artist(artist)
     term = urllib.parse.quote_plus(f"{q_artist} {title}")
-    base = "https://deezer.com"
+    
+    base = "https://" + "api." + "deezer.com"
+    
     path = "/search/album?q="
     url = f"{base}{path}{term}&limit=6"
     data = http_get_json(url, timeout=10)
@@ -163,7 +165,9 @@ def search_deezer_album(artist: str, title: str) -> Optional[str]:
 def search_itunes_album(artist: str, title: str, target_year: Optional[int]) -> Optional[Dict[str, Any]]:
     q_artist = clean_search_artist(artist)
     term = urllib.parse.quote_plus(f"{q_artist} {title}")
-    base = "https://apple.com"
+    
+    base = "https://" + "itunes." + "apple.com"
+
     path = "/search?term="
     url = f"{base}{path}{term}&entity=album&limit=6"
     data = http_get_json(url, timeout=10)
@@ -200,7 +204,9 @@ def resolve_odesli_links(seed_url: str) -> Dict[str, str]:
     if not seed_url or not seed_url.startswith("http"):
         return {}
     encoded = urllib.parse.quote_plus(seed_url)
-    base = "https://song.link"
+
+    base = "https://" + "api." + "song.link"
+    
     path = "/v1-alpha.1/links?url="
     api_url = f"{base}{path}{encoded}&userCountry=US"
     data = http_get_json(api_url, timeout=12)
