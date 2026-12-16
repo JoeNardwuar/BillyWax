@@ -104,10 +104,13 @@ def tokens_overlap_ratio(needle: str, haystack: str) -> float:
         return 0.0
     return len(n_toks & h_toks) / len(n_toks)
 
+
 def search_bandcamp_direct(artist: str, title: str) -> Optional[str]:
     q_artist = clean_search_artist(artist)
     query = urllib.parse.quote_plus(f"{q_artist} {title}")
-    url = f"https://bandcamp.com{query}&item_type=a"
+    base = "https://bandcamp.com"
+    path = "/search?q="
+    url = f"{base}{path}{query}&item_type=a"
     raw_html = http_get_html(url, timeout=14)
     if not raw_html:
         return None
@@ -140,7 +143,9 @@ def search_bandcamp_direct(artist: str, title: str) -> Optional[str]:
 def search_deezer_album(artist: str, title: str) -> Optional[str]:
     q_artist = clean_search_artist(artist)
     term = urllib.parse.quote_plus(f"{q_artist} {title}")
-    url = f"https://deezer.com{term}&limit=6"
+    base = "https://deezer.com"
+    path = "/search/album?q="
+    url = f"{base}{path}{term}&limit=6"
     data = http_get_json(url, timeout=10)
     if not data or not isinstance(data.get("data"), list):
         return None
@@ -158,7 +163,9 @@ def search_deezer_album(artist: str, title: str) -> Optional[str]:
 def search_itunes_album(artist: str, title: str, target_year: Optional[int]) -> Optional[Dict[str, Any]]:
     q_artist = clean_search_artist(artist)
     term = urllib.parse.quote_plus(f"{q_artist} {title}")
-    url = f"https://apple.com{term}&entity=album&limit=6"
+    base = "https://apple.com"
+    path = "/search?term="
+    url = f"{base}{path}{term}&entity=album&limit=6"
     data = http_get_json(url, timeout=10)
     if not data or not isinstance(data.get("results"), list):
         return None
@@ -193,7 +200,9 @@ def resolve_odesli_links(seed_url: str) -> Dict[str, str]:
     if not seed_url or not seed_url.startswith("http"):
         return {}
     encoded = urllib.parse.quote_plus(seed_url)
-    api_url = f"https://song.link{encoded}&userCountry=US"
+    base = "https://song.link"
+    path = "/v1-alpha.1/links?url="
+    api_url = f"{base}{path}{encoded}&userCountry=US"
     data = http_get_json(api_url, timeout=12)
     if not data or not isinstance(data.get("linksByPlatform"), dict):
         return {}
@@ -215,6 +224,7 @@ def resolve_odesli_links(seed_url: str) -> Dict[str, str]:
         if isinstance(entry, dict) and entry.get("url"):
             links[our_key] = entry["url"].strip()
     return links
+
 
 def gather_streaming_and_basic_meta(
     artist: str,
