@@ -5,6 +5,7 @@ import sys
 import time
 import unicodedata
 import urllib.parse
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -31,6 +32,17 @@ MIXED_GENRE_SOURCES = {
     "editorial scout",
 }
 
+REAL_STREAMING_PLATFORMS = {
+    "bandcamp",
+    "spotify",
+    "apple_music",
+    "tidal",
+    "qobuz",
+    "deezer",
+    "youtube_music",
+    "youtube",
+}
+
 EXCLUDE_MODEL_KEYWORDS = [
     "embed",
     "imagen",
@@ -43,10 +55,8 @@ EXCLUDE_MODEL_KEYWORDS = [
     "prompt-guard",
 ]
 
-
 def log(msg: str) -> None:
     print(msg, flush=True)
-
 
 def normalize_text(text: str) -> str:
     if not text:
@@ -57,6 +67,10 @@ def normalize_text(text: str) -> str:
     text = re.sub(r"\s+", " ", text)
     return text
 
+def clean_search_artist(artist: str) -> str:
+    # Convierte "Domi Louna / JD Beck" en "Domi Louna JD Beck" para busquedas limpias
+    cleaned = re.sub(r"\s*/\s*", " ", artist or "").strip()
+    return re.sub(r"\s+", " ", cleaned)
 
 def http_get_json(url: str, timeout: int = 12) -> Optional[Any]:
     try:
@@ -64,9 +78,15 @@ def http_get_json(url: str, timeout: int = 12) -> Optional[Any]:
         if 200 <= resp.status_code < 300:
             return resp.json()
     except Exception:
+        pass
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            if 200 <= r.status < 300:
+                return json.loads(r.read().decode("utf-8", errors="ignore"))
+    except Exception:
         return None
     return None
-
 
 def http_get_html(url: str, timeout: int = 12) -> Optional[str]:
     try:
@@ -77,7 +97,6 @@ def http_get_html(url: str, timeout: int = 12) -> Optional[str]:
         return None
     return None
 
-
 def tokens_overlap_ratio(needle: str, haystack: str) -> float:
     n_toks = set(normalize_text(needle).split())
     h_toks = set(normalize_text(haystack).split())
@@ -85,9 +104,9 @@ def tokens_overlap_ratio(needle: str, haystack: str) -> float:
         return 0.0
     return len(n_toks & h_toks) / len(n_toks)
 
-
 def search_bandcamp_direct(artist: str, title: str) -> Optional[str]:
-    query = urllib.parse.quote_plus(f"{artist} {title}")
+    q_artist = clean_search_artist(artist)
+    query = urllib.parse.quote_plus(f"{q_artist} {title}")
     url = f"https://bandcamp.com{query}&item_type=a"
     raw_html = http_get_html(url, timeout=14)
     if not raw_html:
@@ -113,14 +132,32 @@ def search_bandcamp_direct(artist: str, title: str) -> Optional[str]:
             r"^\s*by\s+", "", subhead_el.get_text(" ", strip=True), flags=re.IGNORECASE
         ).strip()
 
-        if tokens_overlap_ratio(artist, found_artist) >= 0.6 and tokens_overlap_ratio(title, found_title) >= 0.65:
+        if tokens_overlap_ratio(q_artist, found_artist) >= 0.5 and tokens_overlap_ratio(title, found_title) >= 0.65:
             return found_url
 
     return None
 
+def search_deezer_album(artist: str, title: str) -> Optional[str]:
+    q_artist = clean_search_artist(artist)
+    term = urllib.parse.quote_plus(f"{q_artist} {title}")
+    url = f"https://deezer.com{term}&limit=6"
+    data = http_get_json(url, timeout=10)
+    if not data or not isinstance(data.get("data"), list):
+        return None
+
+    for item in data["data"]:
+        c_title = item.get("title") or ""
+        c_artist = (item.get("artist") or {}).get("name") or ""
+        c_link = (item.get("link") or "").split("?")[0].strip()
+        if not c_link:
+            continue
+        if tokens_overlap_ratio(q_artist, c_artist) >= 0.5 and tokens_overlap_ratio(title, c_title) >= 0.6:
+            return c_link
+    return None
 
 def search_itunes_album(artist: str, title: str, target_year: Optional[int]) -> Optional[Dict[str, Any]]:
-    term = urllib.parse.quote_plus(f"{artist} {title}")
+    q_artist = clean_search_artist(artist)
+    term = urllib.parse.quote_plus(f"{q_artist} {title}")
     url = f"https://apple.com{term}&entity=album&limit=6"
     data = http_get_json(url, timeout=10)
     if not data or not isinstance(data.get("results"), list):
@@ -134,7 +171,7 @@ def search_itunes_album(artist: str, title: str, target_year: Optional[int]) -> 
         if not c_url:
             continue
 
-        if tokens_overlap_ratio(artist, c_artist) < 0.6 or tokens_overlap_ratio(title, c_title) < 0.6:
+        if tokens_overlap_ratio(q_artist, c_artist) < 0.5 or tokens_overlap_ratio(title, c_title) < 0.6:
             continue
 
         rel_date = (item.get("releaseDate") or "")[:10]
@@ -151,7 +188,6 @@ def search_itunes_album(artist: str, title: str, target_year: Optional[int]) -> 
             best_match = candidate
 
     return best_match
-
 
 def resolve_odesli_links(seed_url: str) -> Dict[str, str]:
     if not seed_url or not seed_url.startswith("http"):
@@ -180,23 +216,31 @@ def resolve_odesli_links(seed_url: str) -> Dict[str, str]:
             links[our_key] = entry["url"].strip()
     return links
 
-
 def gather_streaming_and_basic_meta(
     artist: str,
     title: str,
     release_year: Optional[int],
     existing_links: Dict[str, str],
 ) -> Tuple[Dict[str, str], Optional[int], Optional[str]]:
-    links = dict(existing_links or {})
+    # Filtramos cualquier enlace no musical previo (ej. official_label o noticias)
+    links = {k: v for k, v in (existing_links or {}).items() if k in REAL_STREAMING_PLATFORMS and v}
     found_year = release_year
     found_date = None
 
+    # 1. Prioridad maxima: buscar Bandcamp directo
     if "bandcamp" not in links:
         bc_url = search_bandcamp_direct(artist, title)
         if bc_url:
             links["bandcamp"] = bc_url
-        time.sleep(0.5)
+        time.sleep(0.4)
 
+    # 2. Buscar en Deezer API (muy fiable desde GitHub Actions y excelente semilla para Odesli)
+    if "deezer" not in links:
+        dz_url = search_deezer_album(artist, title)
+        if dz_url:
+            links["deezer"] = dz_url
+
+    # 3. Buscar en iTunes para obtener Apple Music + anio/fecha
     itunes_hit = search_itunes_album(artist, title, release_year)
     if itunes_hit:
         if "apple_music" not in links and itunes_hit.get("apple_music_url"):
@@ -206,18 +250,19 @@ def gather_streaming_and_basic_meta(
         if itunes_hit.get("release_date"):
             found_date = itunes_hit["release_date"]
 
+    # 4. Usar Odesli con una plataforma musical real para completar Spotify, Tidal, Qobuz, Bandcamp, etc.
     seed = (
         links.get("bandcamp")
         or links.get("spotify")
         or links.get("apple_music")
-        or next(iter(links.values()), None)
+        or links.get("deezer")
     )
     if seed and len(links) < 4:
         odesli_links = resolve_odesli_links(seed)
         for k, v in odesli_links.items():
             if k not in links and v:
                 links[k] = v
-        time.sleep(0.6)
+        time.sleep(0.5)
 
     ordered_links: Dict[str, str] = {}
     priority_order = [
