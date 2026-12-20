@@ -1,0 +1,27 @@
+name: Buscar Ficha Bandcamp (Supabase)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  extraer-bandcamp:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar código del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalar dependencias
+        run: |
+          pip install requests beautifulsoup4 supabase
+
+      - name: Ejecutar búsqueda y extracción de Bandcamp
+        env:
+          CATALOG_SUPABASE_URL: ${{ secrets.CATALOG_SUPABASE_URL }}
+          CATALOG_SUPABASE_KEY: ${{ secrets.CATALOG_SUPABASE_KEY }}
+        run: python bandcamp_to_supabase.py
